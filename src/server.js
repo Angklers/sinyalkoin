@@ -33,11 +33,12 @@ export function createApp({ cmcClient = cmc } = {}) {
   });
 
   app.get('/', async (req, res) => {
-    let rows = '';
-    let note = '';
     try {
-      const top = await cmcClient.listingsLatest({ convert: 'IDR', limit: 10 });
-      rows = top.map((c) => `
+      let rows = '';
+      let note = '';
+      try {
+        const top = await cmcClient.listingsLatest({ convert: 'IDR', limit: 10 });
+        rows = top.map((c) => `
         <tr>
           <td>${c.rank ?? '—'}</td>
           <td><strong>${c.name}</strong> (${c.symbol})</td>
@@ -45,11 +46,11 @@ export function createApp({ cmcClient = cmc } = {}) {
           <td>${formatChange(c.change24h)}</td>
           <td>${formatIdr(c.marketCapIdr ?? c.marketCap)}</td>
         </tr>`).join('');
-    } catch (err) {
-      note = `<p class="err">⚠️ Data harga belum bisa dimuat: ${err.message}</p>`;
-    }
+      } catch (err) {
+        note = `<p class="err">⚠️ Data harga belum bisa dimuat: ${err.message}</p>`;
+      }
 
-    res.send(`<!DOCTYPE html>
+      res.send(`<!DOCTYPE html>
 <html lang="id">
 <head>
 <meta charset="utf-8">
@@ -93,6 +94,20 @@ ${note}
 Lihat <a href="https://github.com/Angklers">repo GitHub</a> untuk kode sumber.</p>
 </body>
 </html>`);
+    } catch (err) {
+      // Jaring pengaman terakhir: halaman / tidak boleh mematikan function —
+      // kirim halaman minimal daripada membiarkan error lolos ke runtime.
+      console.error('[server] / gagal total:', err);
+      if (!res.headersSent) {
+        res.status(200).send(`<!DOCTYPE html>
+<html lang="id"><head><meta charset="utf-8"><title>SinyalKoin</title></head>
+<body><h1>🪙 SinyalKoin</h1>
+<p>Bot Telegram alert harga kripto berbahasa Indonesia, semua harga dalam Rupiah (IDR).</p>
+<p>⚠️ Data harga belum bisa dimuat saat ini. Coba lagi sebentar lagi.</p>
+<p>Bot: <a href="https://t.me/SinyalKoinBot">@SinyalKoinBot</a></p>
+</body></html>`);
+      }
+    }
   });
 
   if (bot && WEBHOOK_URL) {
@@ -102,8 +117,16 @@ Lihat <a href="https://github.com/Angklers">repo GitHub</a> untuk kode sumber.</
   return app;
 }
 
+// Satu instance aplikasi bersama, sekaligus default export.
+// Penting untuk Vercel: runtime Vercel (preset Express + package.json "main"
+// menunjuk ke file ini) memuat src/server.js sebagai entrypoint function dan
+// menuntut default export berupa function/server — tanpa ini, setiap invokasi
+// gagal dengan "Invalid export found in module .../src/server.js" dan proses
+// Node.js keluar (exit 1). api/index.js memakai instance yang sama.
+const app = createApp();
+export default app;
+
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const app = createApp();
   app.listen(PORT, () => {
     console.log(`[server] SinyalKoin jalan di http://localhost:${PORT} (mode CMC: ${cmc.mode})`);
     if (!TOKEN) console.warn('[server] TELEGRAM_BOT_TOKEN tidak diset — bot nonaktif, landing page tetap jalan.');

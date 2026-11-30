@@ -133,7 +133,12 @@ export class CmcClient {
     for (let attempt = 1; attempt <= retries; attempt++) {
       let res;
       try {
-        res = await this.fetchImpl(url.toString(), { headers });
+        // Timeout per percobaan: tanpa ini, fetch yang menggantung bisa
+        // menghabiskan batas waktu function serverless (dan CMC kadang lambat).
+        res = await this.fetchImpl(url.toString(), {
+          headers,
+          signal: AbortSignal.timeout(8000),
+        });
       } catch (err) {
         lastErr = new CmcError(`Tidak bisa menghubungi CoinMarketCap: ${err.message}`);
         await sleep(500 * attempt);
